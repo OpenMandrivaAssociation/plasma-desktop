@@ -65,6 +65,7 @@ BuildRequires: cmake(KF6Kirigami2)
 BuildRequires: cmake(KF6Sonnet)
 BuildRequires: cmake(KF6Auth)
 BuildRequires: cmake(Plasma5Support) >= 6.8
+BuildRequires: cmake(PolkitQt6-1)
 BuildRequires: cmake(KF6Svg)
 BuildRequires: cmake(KF6XmlGui)
 BuildRequires: cmake(KF6IconThemes)
