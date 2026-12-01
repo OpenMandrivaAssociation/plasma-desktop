@@ -66,6 +66,7 @@ BuildRequires: cmake(KF6Sonnet)
 BuildRequires: cmake(KF6Auth)
 BuildRequires: cmake(Plasma5Support) >= 6.8
 BuildRequires: cmake(KF6Svg)
+BuildRequires: cmake(KF6XmlGui)
 BuildRequires: pkgconfig(libaccounts-glib)
 BuildRequires: pkgconfig(signon-oauth2plugin)
 BuildRequires: cmake(SDL2)
