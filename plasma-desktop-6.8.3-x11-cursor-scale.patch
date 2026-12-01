@@ -1,0 +1,185 @@
+diff -ruN a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt	2026-11-16 13:17:03.996028539 +0100
++++ b/CMakeLists.txt	2026-11-16 13:28:03.703802494 +0100
+@@ -230,7 +230,7 @@
+     pkg_check_modules(XORGSERVER xorg-server REQUIRED)
+ 
+     set(_plasma_x11_missing)
+-    foreach(_comp Xi Xinput Xkb Xkbfile Xcursor)
++    foreach(_comp Xi Xinput Xkb Xkbfile Xcursor Xfixes)
+         if(NOT X11_${_comp}_FOUND)
+             list(APPEND _plasma_x11_missing ${_comp})
+         endif()
+diff -ruN a/kcms/mouse/CMakeLists.txt b/kcms/mouse/CMakeLists.txt
+--- a/kcms/mouse/CMakeLists.txt	2026-11-16 13:17:04.002116614 +0100
++++ b/kcms/mouse/CMakeLists.txt	2026-11-16 13:28:03.804756757 +0100
+@@ -52,6 +52,7 @@
+         X11::X11
+         X11::Xi
+         X11::Xcursor
++        X11::Xfixes
+     )
+ 
+     add_executable(kapplymousetheme
+@@ -64,7 +65,9 @@
+         KF6::WindowSystem
+         Qt::Gui
+         Qt::GuiPrivate
++        X11::X11
+         X11::Xcursor
++        X11::Xfixes
+     )
+     install(TARGETS kapplymousetheme ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+ 
+diff -ruN a/kcms/mouse/cursortheme.cpp b/kcms/mouse/cursortheme.cpp
+--- a/kcms/mouse/cursortheme.cpp	2026-11-16 13:17:04.002951015 +0100
++++ b/kcms/mouse/cursortheme.cpp	2026-11-16 13:28:03.684286753 +0100
+@@ -8,28 +8,138 @@
+ #include "cursortheme.h"
+ 
+ #include <QFile>
++#include <QLocale>
+ 
++#include <KConfig>
+ #include <KConfigGroup>
+-#include <KSharedConfig>
+ 
+ #include <private/qtx11extras_p.h>
+ 
++#include <X11/Xlib.h>
+ #include <X11/Xcursor/Xcursor.h>
++#include <X11/extensions/Xfixes.h>
++
++namespace
++{
++// First positive ScreenScaleFactors entry, else ScaleFactor, else 1.
++// Keep this parser identical to startplasma, krdb and kwin.
++qreal x11GlobalScale()
++{
++    KConfig globals(QStringLiteral("kdeglobals"));
++    const KConfigGroup kscreen = globals.group(QStringLiteral("KScreen"));
++    const QString factors = kscreen.readEntry(QStringLiteral("ScreenScaleFactors"), QString());
++    const auto parts = factors.split(QLatin1Char(';'), Qt::SkipEmptyParts);
++    for (const QString &part : parts) {
++        const int eq = part.indexOf(QLatin1Char('='));
++        if (eq < 0) {
++            continue;
++        }
++        bool ok = false;
++        const qreal value = QLocale::c().toDouble(part.mid(eq + 1), &ok);
++        if (ok && value > 0.0) {
++            return value;
++        }
++    }
++    if (kscreen.hasKey(QStringLiteral("ScaleFactor"))) {
++        const qreal scale = kscreen.readEntry(QStringLiteral("ScaleFactor"), 1.0);
++        if (scale > 0.0) {
++            return scale;
++        }
++    }
++    return 1.0;
++}
++
++int x11CursorDeviceSize(int logicalSize)
++{
++    if (logicalSize <= 0) {
++        return logicalSize;
++    }
++    const int device = qRound(logicalSize * x11GlobalScale());
++    return device > 0 ? device : logicalSize;
++}
++}
+ 
+ void CursorTheme::applyCursorTheme(const QString &theme, int size)
+ {
+-    // Apply the KDE cursor theme to ourselves
++    Display *dpy = QX11Info::display();
++    if (!dpy) {
++        return;
++    }
++
++    // Callers pass the logical size. Load images at an explicit device size so
++    // a stale XCURSOR_SIZE in the environment cannot override it.
++    const int deviceSize = x11CursorDeviceSize(size);
++
+     if (!theme.isEmpty()) {
+-        XcursorSetTheme(QX11Info::display(), QFile::encodeName(theme));
++        XcursorSetTheme(dpy, QFile::encodeName(theme));
++    }
++    if (deviceSize > 0) {
++        XcursorSetDefaultSize(dpy, deviceSize);
+     }
+ 
+-    if (size >= 0) {
+-        XcursorSetDefaultSize(QX11Info::display(), size);
++    int xfixesEventBase = 0;
++    int xfixesErrorBase = 0;
++    if (!XFixesQueryExtension(dpy, &xfixesEventBase, &xfixesErrorBase) || deviceSize <= 0) {
++        Cursor handle = XcursorLibraryLoadCursor(dpy, "left_ptr");
++        if (handle) {
++            XDefineCursor(dpy, DefaultRootWindow(dpy), handle);
++            XFreeCursor(dpy, handle);
++        }
++        XFlush(dpy);
++        return;
+     }
+ 
+-    // Load the default cursor from the theme and apply it to the root window.
+-    Cursor handle = XcursorLibraryLoadCursor(QX11Info::display(), "left_ptr");
+-    XDefineCursor(QX11Info::display(), DefaultRootWindow(QX11Info::display()), handle);
+-    XFreeCursor(QX11Info::display(), handle); // Don't leak the cursor
+-    XFlush(QX11Info::display());
++    const QByteArray themeUtf8 = QFile::encodeName(theme);
++    const char *const themeName = themeUtf8.isEmpty() ? nullptr : themeUtf8.constData();
++    const char *const names[] = {
++        "left_ptr",
++        "up_arrow",
++        "cross",
++        "wait",
++        "ibeam",
++        "size_ver",
++        "size_hor",
++        "size_bdiag",
++        "size_fdiag",
++        "size_all",
++        "blank",
++        "split_v",
++        "split_h",
++        "pointing_hand",
++        "forbidden",
++        "whats_this",
++        "left_ptr_watch",
++        "openhand",
++        "closedhand",
++        "dnd-copy",
++        "dnd-move",
++        "dnd-link",
++        "copy",
++        "move",
++        "link",
++        "xterm",
++        "crosshair",
++        "fleur",
++        "hand2",
++        "watch",
++        "question_arrow",
++    };
++
++    for (const char *name : names) {
++        XcursorImages *images = XcursorLibraryLoadImages(name, themeName, deviceSize);
++        if (!images) {
++            continue;
++        }
++        Cursor cursor = XcursorImagesLoadCursor(dpy, images);
++        XcursorImagesDestroy(images);
++        if (!cursor) {
++            continue;
++        }
++        XFixesChangeCursorByName(dpy, cursor, name);
++        if (qstrcmp(name, "left_ptr") == 0) {
++            XDefineCursor(dpy, DefaultRootWindow(dpy), cursor);
++        }
++        XFreeCursor(dpy, cursor);
++    }
++    XFlush(dpy);
+ }

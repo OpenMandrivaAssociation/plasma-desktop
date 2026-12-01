@@ -5,7 +5,7 @@
 %define gitbranchd %(echo %{gitbranch} |sed -e "s,/,-,g")
 
 Name: plasma-desktop
-Version: 6.8.3
+Version: 6.8.4
 Release: %{?git:0.%{git}.}1
 %if 0%{?git:1}
 Source0: https://invent.kde.org/plasma/plasma-desktop/-/archive/%{gitbranch}/plasma-desktop-%{gitbranchd}.tar.bz2#/plasma-desktop-%{git}.tar.bz2
@@ -26,6 +26,9 @@ Patch6: plasma-desktop-6.8.1-x11-touchpad-apply.patch
 # kscreenlocker renamed pamTimeout to inPasswordDelay. The lock screen still
 # listened for the old signal, so a failed login never retried the password.
 Patch7: plasma-desktop-6.8.2-lockscreen-pamtimeout.patch
+# X11 cursor images are device pixels. Apply the saved theme to running
+# clients and scale it with the global factor. Wayland is unchanged.
+Patch8: plasma-desktop-6.8.3-x11-cursor-scale.patch
 Summary: KDE Frameworks 6 Plasma-desktop framework
 URL: https://kde.org/
 License: GPL
@@ -122,6 +125,7 @@ BuildRequires: pkgconfig(xorg-synaptics)
 BuildRequires: pkgconfig(xorg-server)
 BuildRequires: pkgconfig(xorg-libinput)
 BuildRequires: pkgconfig(xcursor)
+BuildRequires: pkgconfig(xfixes)
 BuildRequires: pkgconfig(xkeyboard-config)
 BuildRequires: pkgconfig(ibus-1.0)
 BuildRequires: pkgconfig(scim)
